@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 MODEL = "gemini-3.5-flash-lite"
 DEFAULTS = {"width": 60, "colors": 4, "cell_mm": 2.0, "remove_bg": True,
-            "mirror": False, "recolor": {}, "hide": []}
+            "mirror": False, "recolor": {}, "hide": [], "style": "x"}
 LIMITS = {"width": (10, 200), "colors": (2, 12), "cell_mm": (1.0, 4.0)}
 
 
@@ -17,8 +17,8 @@ def make_grid(img, s):
     img = Image.alpha_composite(white, img).convert("RGB")
     w = s["width"]
     h = max(1, round(img.height * w / img.width))
-    if h > 300:
-        h, w = 300, max(1, round(img.width * 300 / img.height))
+    if h > 800:
+        h, w = 800, max(1, round(img.width * 800 / img.height))
     q = img.resize((w, h), Image.LANCZOS).quantize(colors=s["colors"], method=Image.Quantize.MAXCOVERAGE, kmeans=3, dither=Image.Dither.NONE)
     if s["mirror"]:
         q = ImageOps.mirror(q)
@@ -83,6 +83,55 @@ def make_dst(grid, palette, cell_mm):
             return f.read()
 
 
+def fill_dst(grid, palette, style):
+    """Satin / tatami: kol ster 0.4 mm, kol pixel 0.4 mm (4 wahdat DST)."""
+    pat, c = emb.EmbPattern(), 4
+    step = 70 if style == "satin" else 35  # toul l-ghorza l-a9sa: 7 mm / 3.5 mm
+    first = True
+    for k, color in enumerate(palette):
+        if not any(k in row for row in grid):
+            continue
+        if not first:
+            pat.add_command(emb.COLOR_CHANGE)
+        first = False
+        pat.add_thread({"color": int(color[1:], 16)})
+        for y, row in enumerate(grid):
+            runs, x = [], 0
+            while x < len(row):
+                if row[x] == k:
+                    a = x
+                    while x < len(row) and row[x] == k:
+                        x += 1
+                    runs.append((a * c, x * c))
+                else:
+                    x += 1
+            back = y % 2 == 1
+            for a, b in (runs[::-1] if back else runs):
+                shift = (y % 3) * step // 3 if style == "tatami" else 0
+                pts = [a] + list(range(a + (shift or step), b, step)) + [b]
+                if back:
+                    pts = pts[::-1]
+                pat.add_stitch_absolute(emb.JUMP, pts[0], y * c)
+                for p in pts:
+                    pat.add_stitch_absolute(emb.STITCH, p, y * c)
+    pat.add_command(emb.END)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "rachma.dst")
+        emb.write_dst(pat, path)
+        with open(path, "rb") as f:
+            return f.read()
+
+
+def solid(grid, palette):
+    im = Image.new("RGB", (len(grid[0]), len(grid)), "white")
+    d = ImageDraw.Draw(im)
+    for y, row in enumerate(grid):
+        for x, c in enumerate(row):
+            if c is not None:
+                d.point((x, y), fill=palette[c])
+    return im.resize((im.width * 3, im.height * 3), Image.NEAREST)
+
+
 def clean(new, s):
     """Qbel ghir les reglages li s7a7."""
     out = dict(s)
@@ -92,6 +141,8 @@ def clean(new, s):
                 lo, hi = LIMITS[k]
                 out[k] = type(DEFAULTS[k])(min(hi, max(lo, float(v))))
             elif k in ("remove_bg", "mirror") and isinstance(v, bool):
+                out[k] = v
+            elif k == "style" and v in ("x", "satin", "tatami"):
                 out[k] = v
             elif k == "hide":
                 out[k] = [int(n) for n in v]
@@ -109,7 +160,7 @@ def ask_ai(key, history, s, palette):
         "3la ay so2al: rachma, ghorzat, tob, khit, ibra, machine, DST. Ila ma mt2akedch, goulha. "
         'Reje3 GHIR JSON: {"reply": "...", "settings": {}}. Ila l-user talab tbeddel rachma, '
         "7ot f settings ghir li tbeddel: width (10-200), colors (2-12), cell_mm (1-4), "
-        'remove_bg, mirror (bool), hide (liste d numéros), recolor ({"1": "#rrggbb"}). '
+        'style ("x", "satin" wla "tatami"), remove_bg, mirror (bool), hide (liste d numéros), recolor ({"1": "#rrggbb"}). '
         f"Reglages daba: {json.dumps(s)}. Palette (numéro 1..n): {palette}")
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
@@ -163,6 +214,8 @@ def main():
     with st.sidebar:
         file = st.file_uploader("Tla3 tswira dyal rachma", ["png", "jpg", "jpeg", "webp"])
         s = ss.s
+        names = {"x": "Ghorza X", "satin": "Satin", "tatami": "Tatami"}
+        s["style"] = st.radio("No3 l-ghorza", list(names), list(names).index(s["style"]), format_func=names.get)
         s["width"] = st.slider("3ard (ghorzat)", 10, 200, s["width"])
         s["colors"] = st.slider("3adad l-alwan", 2, 12, s["colors"])
         s["cell_mm"] = st.slider("Qyas l-ghorza (mm)", 1.0, 4.0, s["cell_mm"], 0.5)
@@ -174,7 +227,11 @@ def main():
         except Exception:
             saved = ""
         key = typed or saved or os.getenv("GEMINI_API_KEY", "")
-    grid, palette = make_grid(Image.open(file), ss.s) if file else (None, [])
+    fill = ss.s["style"] != "x"
+    opts = dict(ss.s)
+    if fill:  # nfs l-qyas, b pixels dyal 0.4 mm
+        opts["width"] = min(800, round(ss.s["width"] * ss.s["cell_mm"] / 0.4))
+    grid, palette = make_grid(Image.open(file), opts) if file else (None, [])
     left, right = st.columns([3, 2])
     with right:
         st.subheader("Chat tarz")
@@ -183,22 +240,22 @@ def main():
         if not file:
             st.info("Bda b tswira wad7a, mqabla nichan, w fiha ghir rachma.")
         else:
-            h, w, mm = len(grid), len(grid[0]), ss.s["cell_mm"]
+            h, w, mm = len(grid), len(grid[0]), 0.4 if fill else ss.s["cell_mm"]
             total = sum(v is not None for row in grid for v in row)
-            st.write(f"{w} × {h} ghorza, {w*mm/10:.1f} × {h*mm/10:.1f} cm, {total} ghorza X")
-            preview = chart(grid, palette)
+            st.write(f"{w*mm/10:.1f} × {h*mm/10:.1f} cm" + ("" if fill else f", {w} × {h} ghorza"))
+            preview = solid(grid, palette) if fill else chart(grid, palette)
             st.image(preview)
             legend = []
             for i, c in enumerate(palette):
                 n = sum(row.count(i) for row in grid)
                 if n:
-                    legend.append(f"{i+1}. {c}: {n} ghorza")
+                    legend.append(f"{i+1}. {c}: {n} {'pixel' if fill else 'ghorza'}")
                     st.markdown(f"<span style='color:{c}'>■</span> {legend[-1]}", unsafe_allow_html=True)
             if total:
                 png, z = io.BytesIO(), io.BytesIO()
                 preview.save(png, "PNG")
                 with zipfile.ZipFile(z, "w") as f:
-                    f.writestr("rachma.dst", make_dst(grid, palette, mm))
+                    f.writestr("rachma.dst", fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm))
                     f.writestr("fiche.png", png.getvalue())
                     f.writestr("alwan.txt", "\n".join(legend))
                 st.download_button("Hbbet DST + fiche", z.getvalue(), "rachma.zip")
