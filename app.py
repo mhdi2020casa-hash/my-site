@@ -272,18 +272,18 @@ def main():
             st.write(f"{w*mm/10:.1f} × {h*mm/10:.1f} cm" + ("" if fill else f", {w} × {h} ghorza"))
             preview = solid(grid, palette) if fill else chart(grid, palette)
             data = None
-        if total:
-            data = fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm)
-        tab_fiche, tab_sim = st.tabs(["Fiche", "Simulation piquage"])
-        tab_fiche.image(preview)
-        with tab_sim:
-            if data:
-                bg = st.color_picker("Loun t-tob", "#d9d4c7")
-                percent = st.slider("Stitch player (%)", 0, 100, 100)
-                used = [c for i, c in enumerate(palette) if any(i in row for row in grid)]
-                pat = read_dst(data)
-                st.image(simulate(pat, used, percent, bg))
-                st.caption(f"{pat.count_stitch_commands(emb.STITCH)} ghorza")
+            if total:
+                data = fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm)
+            tab_fiche, tab_sim = st.tabs(["Fiche", "Simulation piquage"])
+            tab_fiche.image(preview)
+            with tab_sim:
+                if data:
+                    bg = st.color_picker("Loun t-tob", "#d9d4c7")
+                    percent = st.slider("Stitch player (%)", 0, 100, 100)
+                    used = [c for i, c in enumerate(palette) if any(i in row for row in grid)]
+                    pat = read_dst(data)
+                    st.image(simulate(pat, used, percent, bg))
+                    st.caption(f"{pat.count_stitch_commands(emb.STITCH)} ghorza")
             legend = []
             for i, c in enumerate(palette):
                 n = sum(row.count(i) for row in grid)
