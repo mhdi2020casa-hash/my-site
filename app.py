@@ -132,6 +132,33 @@ def solid(grid, palette):
     return im.resize((im.width * 3, im.height * 3), Image.NEAREST)
 
 
+def read_dst(data):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "a.dst")
+        with open(path, "wb") as f:
+            f.write(data)
+        return emb.read(path)
+
+
+def simulate(pat, colors, percent, background):
+    """Rsem l-khyout b7al ma ghadi ytpikaw."""
+    x1, y1, x2, y2 = pat.bounds()
+    k = 1400 / max(x2 - x1, y2 - y1, 1)
+    im = Image.new("RGB", (int((x2 - x1) * k) + 40, int((y2 - y1) * k) + 40), background)
+    d = ImageDraw.Draw(im)
+    width = max(2, round(3.5 * k))  # khit ~0.35 mm
+    n, i, last = int(len(pat.stitches) * percent / 100), 0, None
+    for x, y, cmd in pat.stitches[:n]:
+        cmd &= emb.COMMAND_MASK
+        p = ((x - x1) * k + 20, (y - y1) * k + 20)
+        if cmd == emb.COLOR_CHANGE:
+            i += 1
+        elif cmd == emb.STITCH and last:
+            d.line([last, p], fill=colors[min(i, len(colors) - 1)], width=width)
+        last = p
+    return im
+
+
 def clean(new, s):
     """Qbel ghir les reglages li s7a7."""
     out = dict(s)
@@ -244,7 +271,19 @@ def main():
             total = sum(v is not None for row in grid for v in row)
             st.write(f"{w*mm/10:.1f} × {h*mm/10:.1f} cm" + ("" if fill else f", {w} × {h} ghorza"))
             preview = solid(grid, palette) if fill else chart(grid, palette)
-            st.image(preview)
+            data = None
+        if total:
+            data = fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm)
+        tab_fiche, tab_sim = st.tabs(["Fiche", "Simulation piquage"])
+        tab_fiche.image(preview)
+        with tab_sim:
+            if data:
+                bg = st.color_picker("Loun t-tob", "#d9d4c7")
+                percent = st.slider("Stitch player (%)", 0, 100, 100)
+                used = [c for i, c in enumerate(palette) if any(i in row for row in grid)]
+                pat = read_dst(data)
+                st.image(simulate(pat, used, percent, bg))
+                st.caption(f"{pat.count_stitch_commands(emb.STITCH)} ghorza")
             legend = []
             for i, c in enumerate(palette):
                 n = sum(row.count(i) for row in grid)
@@ -255,7 +294,7 @@ def main():
                 png, z = io.BytesIO(), io.BytesIO()
                 preview.save(png, "PNG")
                 with zipfile.ZipFile(z, "w") as f:
-                    f.writestr("rachma.dst", fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm))
+                    f.writestr("rachma.dst", data)
                     f.writestr("fiche.png", png.getvalue())
                     f.writestr("alwan.txt", "\n".join(legend))
                 st.download_button("Hbbet DST + fiche", z.getvalue(), "rachma.zip")
