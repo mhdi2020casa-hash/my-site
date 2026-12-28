@@ -1,6 +1,7 @@
 """Rachma Studio: tswira -> rachma (ghorza cross-stitch) -> DST, m3a chat."""
 import io, json, os, tempfile, urllib.error, urllib.request, zipfile
 import pyembroidery as emb
+from pro import pro_dst_pattern
 import streamlit as st
 from PIL import Image, ImageDraw, ImageOps
 
@@ -159,6 +160,15 @@ def simulate(pat, colors, percent, background):
     return im
 
 
+def pro_dst(grid, palette):
+    pat, _ = pro_dst_pattern(grid, palette)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "rachma.dst")
+        emb.write_dst(pat, path)
+        with open(path, "rb") as f:
+            return f.read()
+
+
 def clean(new, s):
     """Qbel ghir les reglages li s7a7."""
     out = dict(s)
@@ -169,7 +179,7 @@ def clean(new, s):
                 out[k] = type(DEFAULTS[k])(min(hi, max(lo, float(v))))
             elif k in ("remove_bg", "mirror") and isinstance(v, bool):
                 out[k] = v
-            elif k == "style" and v in ("x", "satin", "tatami"):
+            elif k == "style" and v in ("x", "satin", "tatami", "pro"):
                 out[k] = v
             elif k == "hide":
                 out[k] = [int(n) for n in v]
@@ -187,7 +197,7 @@ def ask_ai(key, history, s, palette):
         "3la ay so2al: rachma, ghorzat, tob, khit, ibra, machine, DST. Ila ma mt2akedch, goulha. "
         'Reje3 GHIR JSON: {"reply": "...", "settings": {}}. Ila l-user talab tbeddel rachma, '
         "7ot f settings ghir li tbeddel: width (10-200), colors (2-12), cell_mm (1-4), "
-        'style ("x", "satin" wla "tatami"), remove_bg, mirror (bool), hide (liste d numéros), recolor ({"1": "#rrggbb"}). '
+        'style ("x", "satin", "tatami" wla "pro"), remove_bg, mirror (bool), hide (liste d numéros), recolor ({"1": "#rrggbb"}). '
         f"Reglages daba: {json.dumps(s)}. Palette (numéro 1..n): {palette}")
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
@@ -241,7 +251,7 @@ def main():
     with st.sidebar:
         file = st.file_uploader("Tla3 tswira dyal rachma", ["png", "jpg", "jpeg", "webp"])
         s = ss.s
-        names = {"x": "Ghorza X", "satin": "Satin", "tatami": "Tatami"}
+        names = {"x": "Ghorza X", "satin": "Satin", "tatami": "Tatami", "pro": "Pro (tatami + bordure)"}
         s["style"] = st.radio("No3 l-ghorza", list(names), list(names).index(s["style"]), format_func=names.get)
         s["width"] = st.slider("3ard (ghorzat)", 10, 200, s["width"])
         s["colors"] = st.slider("3adad l-alwan", 2, 12, s["colors"])
@@ -257,7 +267,7 @@ def main():
     fill = ss.s["style"] != "x"
     opts = dict(ss.s)
     if fill:  # nfs l-qyas, b pixels dyal 0.4 mm
-        opts["width"] = min(800, round(ss.s["width"] * ss.s["cell_mm"] / 0.4))
+        opts["width"] = min(800, round(ss.s["width"] * ss.s["cell_mm"] / (0.2 if ss.s["style"] == "pro" else 0.4)))
     grid, palette = make_grid(Image.open(file), opts) if file else (None, [])
     left, right = st.columns([3, 2])
     with right:
@@ -267,13 +277,16 @@ def main():
         if not file:
             st.info("Bda b tswira wad7a, mqabla nichan, w fiha ghir rachma.")
         else:
-            h, w, mm = len(grid), len(grid[0]), 0.4 if fill else ss.s["cell_mm"]
+            h, w, mm = len(grid), len(grid[0]), (0.2 if ss.s["style"] == "pro" else 0.4) if fill else ss.s["cell_mm"]
             total = sum(v is not None for row in grid for v in row)
             st.write(f"{w*mm/10:.1f} × {h*mm/10:.1f} cm" + ("" if fill else f", {w} × {h} ghorza"))
             preview = solid(grid, palette) if fill else chart(grid, palette)
             data = None
             if total:
-                data = fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm)
+                if ss.s["style"] == "pro":
+                    data = pro_dst(grid, palette)
+                else:
+                    data = fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm)
             tab_fiche, tab_sim = st.tabs(["Fiche", "Simulation piquage"])
             tab_fiche.image(preview)
             with tab_sim:
