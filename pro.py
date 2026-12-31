@@ -25,8 +25,8 @@ def scan(mask, angle, spacing, step, pull=0):
     return paths
 
 
-def border(contour, width=16, spacing=4):
-    """Bordure satin 3la l-7achiya (l-3ard 1.6 mm)."""
+def border(contour, width=9, spacing=4):
+    """Bordure satin 3la l-7achiya (l-3ard 0.9 mm)."""
     c = cv2.approxPolyDP(contour, 2, True)[:, 0].astype(float)
     pts, side = [], 1
     for a, b in zip(c, np.roll(c, -1, axis=0)):
