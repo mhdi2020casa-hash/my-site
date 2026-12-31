@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 MODEL = "gemini-3.5-flash-lite"
 DEFAULTS = {"width": 60, "colors": 4, "cell_mm": 2.0, "remove_bg": True,
-            "mirror": False, "recolor": {}, "hide": [], "style": "x"}
+            "mirror": False, "recolor": {}, "hide": [], "style": "x", "underlay": False, "gap": 4}
 LIMITS = {"width": (10, 200), "colors": (2, 12), "cell_mm": (1.0, 4.0)}
 
 
@@ -160,8 +160,8 @@ def simulate(pat, colors, percent, background):
     return im
 
 
-def pro_dst(grid, palette):
-    pat, _ = pro_dst_pattern(grid, palette)
+def pro_dst(grid, palette, underlay=False, gap=4):
+    pat, _ = pro_dst_pattern(grid, palette, underlay, gap)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "rachma.dst")
         emb.write_dst(pat, path)
@@ -253,6 +253,9 @@ def main():
         s = ss.s
         names = {"x": "Ghorza X", "satin": "Satin", "tatami": "Tatami", "pro": "Pro (tatami + bordure)"}
         s["style"] = st.radio("No3 l-ghorza", list(names), list(names).index(s["style"]), format_func=names.get)
+        if s["style"] == "pro":
+            s["underlay"] = st.checkbox("Frach (underlay)", s["underlay"])
+            s["gap"] = st.select_slider("Bin l-khyout (mm)", [4, 5, 6], s["gap"], format_func=lambda g: f"{g/10:.1f}")
         s["width"] = st.slider("3ard (ghorzat)", 10, 200, s["width"])
         s["colors"] = st.slider("3adad l-alwan", 2, 12, s["colors"])
         s["cell_mm"] = st.slider("Qyas l-ghorza (mm)", 1.0, 4.0, s["cell_mm"], 0.5)
@@ -284,7 +287,7 @@ def main():
             data = None
             if total:
                 if ss.s["style"] == "pro":
-                    data = pro_dst(grid, palette)
+                    data = pro_dst(grid, palette, ss.s["underlay"], ss.s["gap"])
                 else:
                     data = fill_dst(grid, palette, ss.s["style"]) if fill else make_dst(grid, palette, mm)
             tab_fiche, tab_sim = st.tabs(["Fiche", "Simulation piquage"])
