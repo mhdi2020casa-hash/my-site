@@ -1,5 +1,7 @@
 """Rachma Studio: tswira -> rachma (ghorza cross-stitch) -> DST, m3a chat."""
 import io, json, os, tempfile, urllib.error, urllib.request, zipfile
+import cv2
+import numpy as np
 import pyembroidery as emb
 from pro import pro_dst_pattern
 import streamlit as st
@@ -30,13 +32,19 @@ def make_grid(img, s):
     if s["remove_bg"]:  # l-khalfiya = loun li ghaleb f les bords
         edge = px[:w] + px[-w:] + px[::w] + px[w - 1::w]
         bg = used.index(max(set(edge), key=edge.count))
-    hidden = {int(n) - 1 for n in s["hide"]} | ({bg} if bg is not None else set())
+    hidden = {int(n) - 1 for n in s["hide"]}
     for n, color in s["recolor"].items():
         i = int(n) - 1
         if 0 <= i < len(palette):
             palette[i] = color
     idx = [used.index(p) for p in px]
     grid = [[None if i in hidden else i for i in idx[y * w:(y + 1) * w]] for y in range(h)]
+    if bg is not None:  # mse7 ghir l-khalfiya li mlaSqa b l-bords
+        same = np.array([used.index(p) == bg for p in px], np.uint8).reshape(h, w)
+        labels = cv2.connectedComponents(same, connectivity=4)[1]
+        edges = np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]]
+        for y, x in zip(*np.nonzero(np.isin(labels, edges[edges > 0]))):
+            grid[y][x] = None
     return grid, palette
 
 
