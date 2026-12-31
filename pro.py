@@ -41,7 +41,7 @@ def border(contour, width=16, spacing=4):
     return pts
 
 
-def pro_dst_pattern(grid, palette):
+def pro_dst_pattern(grid, palette, underlay=False, gap=4):
     """grid b pixels dyal 0.2 mm."""
     pat = emb.EmbPattern()
     g = np.array([[-1 if v is None else v for v in row] for row in grid])
@@ -50,6 +50,8 @@ def pro_dst_pattern(grid, palette):
     def run(pts):
         if len(pts) < 2:
             return
+        if pat.stitches and math.dist(pat.stitches[-1][:2], pts[0]) > 25:
+            pat.add_command(emb.TRIM)
         pat.add_stitch_absolute(emb.JUMP, *map(float, pts[0]))
         pat.add_stitch_absolute(emb.STITCH, *map(float, pts[0]))
         for p, q in zip(pts, pts[1:]):
@@ -57,7 +59,8 @@ def pro_dst_pattern(grid, palette):
             for i in range(1, n + 1):
                 pat.add_stitch_absolute(emb.STITCH, *map(float, np.add(p, np.subtract(q, p) * i / n)))
 
-    for k, color in enumerate(palette):
+    order = sorted(enumerate(palette), key=lambda kc: -sum(bytes.fromhex(kc[1][1:])))
+    for k, color in order:
         m = (g == k).astype(np.uint8) * 255
         m = cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
         m = (cv2.GaussianBlur(m, (7, 7), 0) > 110).astype(np.uint8) * 255
@@ -78,17 +81,17 @@ def pro_dst_pattern(grid, palette):
             axis = math.degrees(math.atan2(vecs[1, 1], vecs[0, 1]))
             thick = cv2.distanceTransform(region, cv2.DIST_L2, 3).max() * 2
             if thick <= 60:  # rqi9 (<= 6 mm): satin 3la l-3ard
-                for p in scan(region, axis + 90, 4, 70, pull=2):
+                for p in scan(region, axis + 90, gap, 70, pull=2):
                     run(p)
                 continue
             inner = cv2.erode(region, np.ones((7, 7), np.uint8))
-            for p in scan(inner, axis + 90, 25, 35):  # underlay
+            for p in (scan(inner, axis + 90, 25, 35) if underlay else []):
                 run(p)
-            for p in scan(region, axis - 30, 4, 35, pull=2):  # tatami
+            for p in scan(region, axis - 30, gap, 35, pull=2):  # tatami
                 run(p)
             found, _ = cv2.findContours(region, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
             for c in found:
-                run(border(c))
+                run(border(c, spacing=gap))
             pat.add_command(emb.TRIM)
     pat.add_command(emb.END)
     return pat, used
